@@ -176,8 +176,9 @@ type InferenceTask struct {
 	VRFProof         string     `json:"vrf_proof"`
 	VRFNumber        string     `json:"vrf_number"`
 
-	AbortReason TaskAbortReason `json:"abort_reason"`
-	TaskError   TaskError       `json:"task_error"`
+	AbortReason  TaskAbortReason `json:"abort_reason"`
+	TaskError    TaskError       `json:"task_error"`
+	ErrorMessage string          `json:"error_message" gorm:"type:text"`
 
 	NextActionAt                time.Time           `json:"-" gorm:"index:idx_inference_task_due,priority:2"`
 	OperationType               TaskOperationType   `json:"-" gorm:"type:varchar(16)"`

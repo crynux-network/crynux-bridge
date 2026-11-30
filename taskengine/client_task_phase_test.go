@@ -97,6 +97,40 @@ func TestComputeClientTaskPhaseFailedUsesAbortReason(t *testing.T) {
 	}
 }
 
+func TestComputeClientTaskPhaseFailedForwardsProtocolErrorMessage(t *testing.T) {
+	const protocolMessage = "pipeline does not support strength"
+	info := computeClientTaskPhase(
+		models.ClientTask{Status: models.ClientTaskStatusFailed},
+		[]models.InferenceTask{{
+			Status:       models.InferenceTaskEndAborted,
+			AbortReason:  models.TaskAbortErrorReported,
+			ErrorMessage: protocolMessage,
+		}},
+	)
+	if info.Phase != ClientTaskPhaseFailed {
+		t.Fatalf("phase = %s, want failed", info.Phase)
+	}
+	if info.ErrorMessage != protocolMessage {
+		t.Fatalf("error_message = %s, want %s", info.ErrorMessage, protocolMessage)
+	}
+}
+
+func TestComputeClientTaskPhaseFailedFallsBackWhenProtocolMessageEmpty(t *testing.T) {
+	info := computeClientTaskPhase(
+		models.ClientTask{Status: models.ClientTaskStatusFailed},
+		[]models.InferenceTask{{
+			Status:      models.InferenceTaskEndAborted,
+			AbortReason: models.TaskAbortErrorReported,
+		}},
+	)
+	if info.Phase != ClientTaskPhaseFailed {
+		t.Fatalf("phase = %s, want failed", info.Phase)
+	}
+	if info.ErrorMessage != "error_reported" {
+		t.Fatalf("error_message = %s, want error_reported", info.ErrorMessage)
+	}
+}
+
 func TestComputeClientTaskPhaseSuccessFromDownloaded(t *testing.T) {
 	info := computeClientTaskPhase(
 		models.ClientTask{Status: models.ClientTaskStatusRunning},

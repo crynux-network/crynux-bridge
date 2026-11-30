@@ -91,6 +91,9 @@ func abortReasonMessage(reason models.TaskAbortReason) string {
 }
 
 func taskErrorMessage(task models.InferenceTask) string {
+	if task.ErrorMessage != "" {
+		return task.ErrorMessage
+	}
 	if task.Status == models.InferenceTaskEndInvalidated {
 		return "incorrect_result"
 	}

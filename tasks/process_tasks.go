@@ -121,6 +121,10 @@ func syncTask(ctx context.Context, task *models.InferenceTask) (*models.RelayTas
 		newTask.TaskError = taskError
 		changed = true
 	}
+	if chainTask.ErrorMessage != task.ErrorMessage {
+		newTask.ErrorMessage = chainTask.ErrorMessage
+		changed = true
+	}
 
 	if chainTaskStatus == models.ChainTaskStarted {
 		if task.Status != models.InferenceTaskStarted {
@@ -184,6 +188,7 @@ func syncTask(ctx context.Context, task *models.InferenceTask) (*models.RelayTas
 		}
 		task.AbortReason = abortReason
 		task.TaskError = taskError
+		task.ErrorMessage = chainTask.ErrorMessage
 		if statusChanged {
 			task.Status = newTask.Status
 			tasktrace.RecordEvent(task, taskStatusEventName(newTask.Status), map[string]any{

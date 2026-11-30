@@ -2,9 +2,35 @@ package taskengine
 
 import (
 	"crynux_bridge/models"
+	"crynux_bridge/relay"
 	"testing"
 	"time"
 )
+
+func TestApplyRelayStatusPersistsErrorMessage(t *testing.T) {
+	engine, db := newTestEngine(t)
+	_, task := createHeartbeatClientAndTask(t, db, time.Now(), "0xerr")
+	const protocolMessage = "pipeline does not support strength"
+
+	applyStatus(t, engine, db, &task, relay.BatchStatusItem{
+		Found:            true,
+		Status:           models.ChainTaskEndAborted,
+		AbortReason:      models.TaskAbortErrorReported,
+		TaskError:        models.TaskErrorParametersValidationFailed,
+		ErrorMessage:     protocolMessage,
+		TaskIDCommitment: task.TaskIDCommitment,
+	})
+
+	if task.Status != models.InferenceTaskEndAborted {
+		t.Fatalf("status = %d, want EndAborted", task.Status)
+	}
+	if task.AbortReason != models.TaskAbortErrorReported {
+		t.Fatalf("abort_reason = %d, want ErrorReported", task.AbortReason)
+	}
+	if task.ErrorMessage != protocolMessage {
+		t.Fatalf("error_message = %q, want %q", task.ErrorMessage, protocolMessage)
+	}
+}
 
 func TestStatusSyncNextActionAt(t *testing.T) {
 	now := time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)

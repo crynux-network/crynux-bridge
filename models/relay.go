@@ -23,6 +23,7 @@ type RelayTask struct {
 	ModelIDs           []string        `json:"model_ids"`
 	AbortReason        TaskAbortReason `json:"abort_reason"`
 	TaskError          TaskError       `json:"task_error"`
+	ErrorMessage       string          `json:"error_message"`
 	Score              string          `json:"score"`
 	QOSScore           uint64          `json:"qos_score"`
 	SelectedNode       string          `json:"selected_node"`

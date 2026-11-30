@@ -253,6 +253,7 @@ func (e *Engine) applyRelayStatus(ctx context.Context, tx *gorm.DB, task *models
 		"status":                         localStatus,
 		"abort_reason":                   status.AbortReason,
 		"task_error":                     status.TaskError,
+		"error_message":                  status.ErrorMessage,
 		"sequence":                       status.Sequence,
 		"relay_checked":                  true,
 		"relay_found":                    true,
@@ -273,6 +274,8 @@ func (e *Engine) applyRelayStatus(ctx context.Context, tx *gorm.DB, task *models
 	task.Status = localStatus
 	task.Sequence = status.Sequence
 	task.AbortReason = status.AbortReason
+	task.TaskError = status.TaskError
+	task.ErrorMessage = status.ErrorMessage
 	if task.SamplingSeed == "" && status.SamplingSeed != "" {
 		return e.persistVRFAndMembers(ctx, tx, task, status)
 	}

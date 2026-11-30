@@ -48,6 +48,7 @@ type BatchStatusItem struct {
 	Status                         models.ChainTaskStatus  `json:"status"`
 	AbortReason                    models.TaskAbortReason  `json:"abort_reason"`
 	TaskError                      models.TaskError        `json:"task_error"`
+	ErrorMessage                   string                  `json:"error_message"`
 	Sequence                       uint64                  `json:"sequence"`
 	SamplingSeed                   string                  `json:"sampling_seed"`
 	SelectedExecutionGPU           string                  `json:"execution_gpu"`

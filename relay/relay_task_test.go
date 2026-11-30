@@ -162,3 +162,14 @@ func TestBatchStatusItemDecodesExecutionModelFiles(t *testing.T) {
 		t.Fatalf("execution model files = %#v", item.ExecutionModelFiles)
 	}
 }
+
+func TestBatchStatusItemDecodesErrorMessage(t *testing.T) {
+	var item BatchStatusItem
+	payload := `{"task_id_commitment":"0x1","found":true,"abort_reason":6,"task_error":1,"error_message":"pipeline does not support strength"}`
+	if err := json.Unmarshal([]byte(payload), &item); err != nil {
+		t.Fatal(err)
+	}
+	if item.ErrorMessage != "pipeline does not support strength" {
+		t.Fatalf("error_message = %q", item.ErrorMessage)
+	}
+}
