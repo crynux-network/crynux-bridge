@@ -338,8 +338,8 @@ func TestValidateHeartbeatTasksConfigAcceptsToolChoiceAndResponseFormat(t *testi
 			Model:           "Qwen/Qwen3-8B",
 			MaxPendingTasks: 5,
 			MaxNewTokens:    128,
-			Tools:      searchDocsTool(),
-			ToolChoice: json.RawMessage(`"auto"`),
+			Tools:           searchDocsTool(),
+			ToolChoice:      json.RawMessage(`"auto"`),
 			ResponseFormat: mustHeartbeatJSONRaw(t, map[string]interface{}{
 				"type": "json_object",
 			}),
@@ -389,8 +389,8 @@ func TestValidateHeartbeatTasksConfigRejectsToolChoiceForSD(t *testing.T) {
 			Ratio:           1.0,
 			Model:           "crynux-network/sdxl-turbo",
 			MaxPendingTasks: 5,
-			Steps:      1,
-			ToolChoice: json.RawMessage(`"auto"`),
+			Steps:           1,
+			ToolChoice:      json.RawMessage(`"auto"`),
 		},
 	}
 	if err := validateHeartbeatTasksConfig(appConfig); err == nil {
@@ -406,7 +406,7 @@ func TestValidateHeartbeatTasksConfigRejectsResponseFormatForSD(t *testing.T) {
 			Ratio:           1.0,
 			Model:           "crynux-network/sdxl-turbo",
 			MaxPendingTasks: 5,
-			Steps: 1,
+			Steps:           1,
 			ResponseFormat: mustHeartbeatJSONRaw(t, map[string]interface{}{
 				"type": "json_object",
 			}),
@@ -425,8 +425,8 @@ func TestValidateHeartbeatTasksConfigRejectsToolChoiceWithoutTools(t *testing.T)
 			Ratio:           1.0,
 			Model:           "Qwen/Qwen3-8B",
 			MaxPendingTasks: 5,
-			MaxNewTokens: 128,
-			ToolChoice:   json.RawMessage(`"required"`),
+			MaxNewTokens:    128,
+			ToolChoice:      json.RawMessage(`"required"`),
 		},
 	}
 	if err := validateHeartbeatTasksConfig(appConfig); err == nil {
@@ -443,7 +443,7 @@ func TestValidateHeartbeatTasksConfigRejectsUnknownNamedToolChoice(t *testing.T)
 			Model:           "Qwen/Qwen3-8B",
 			MaxPendingTasks: 5,
 			MaxNewTokens:    128,
-			Tools: searchDocsTool(),
+			Tools:           searchDocsTool(),
 			ToolChoice: mustHeartbeatJSONRaw(t, map[string]interface{}{
 				"type": "function",
 				"function": map[string]interface{}{
@@ -465,7 +465,7 @@ func TestValidateHeartbeatTasksConfigRejectsInvalidResponseFormat(t *testing.T) 
 			Ratio:           1.0,
 			Model:           "Qwen/Qwen3-8B",
 			MaxPendingTasks: 5,
-			MaxNewTokens: 128,
+			MaxNewTokens:    128,
 			ResponseFormat: mustHeartbeatJSONRaw(t, map[string]interface{}{
 				"type": "json_schema",
 				"json_schema": map[string]interface{}{
@@ -803,5 +803,134 @@ func TestLoadHeartbeatTasksFileAbsoluteTasksFile(t *testing.T) {
 	}
 	if got := appConfig.Task.HeartbeatTasks.Tasks[0].Prompts[0].Text; got != "hello" {
 		t.Fatalf("unexpected prompt text %q", got)
+	}
+}
+
+func TestValidateHeartbeatTasksConfigAcceptsVideo(t *testing.T) {
+	appConfig := &AppConfig{}
+	appConfig.Task.HeartbeatTasks.Tasks = []HeartbeatTaskConfig{
+		{
+			Type:            "video",
+			Ratio:           1,
+			Model:           "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
+			MaxPendingTasks: 1,
+			Steps:           20,
+			Dtype:           "BFLOAT16",
+			FPS:             json.RawMessage("16.0"),
+			GuidanceScale:   json.RawMessage("6.0"),
+			Prompts: []HeartbeatPromptConfig{
+				{Text: "a boat", ImagePath: "data:image/png;base64,aaaa"},
+			},
+		},
+	}
+	if err := validateHeartbeatTasksConfig(appConfig); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if appConfig.Task.HeartbeatTasks.Tasks[0].Dtype != "bfloat16" {
+		t.Fatalf("dtype = %q", appConfig.Task.HeartbeatTasks.Tasks[0].Dtype)
+	}
+}
+
+func TestValidateHeartbeatTasksConfigRejectsVideoStepsAndSize(t *testing.T) {
+	base := HeartbeatTaskConfig{
+		Type:            "video",
+		Ratio:           1,
+		MaxPendingTasks: 1,
+		Steps:           20,
+		Prompts:         []HeartbeatPromptConfig{{Text: "a boat"}},
+	}
+	steps := base
+	steps.Steps = 0
+	widthOnly := base
+	widthOnly.Width = 832
+	tooManyFrames := base
+	tooManyFrames.NumFrames = 1026
+	for _, task := range []HeartbeatTaskConfig{steps, widthOnly, tooManyFrames} {
+		appConfig := &AppConfig{}
+		appConfig.Task.HeartbeatTasks.Tasks = []HeartbeatTaskConfig{task}
+		if err := validateHeartbeatTasksConfig(appConfig); err == nil {
+			t.Fatalf("expected video config error for %#v", task)
+		}
+	}
+}
+
+func TestValidateHeartbeatTasksConfigRejectsVideoFieldsOnSD(t *testing.T) {
+	appConfig := &AppConfig{}
+	appConfig.Task.HeartbeatTasks.Tasks = []HeartbeatTaskConfig{
+		{
+			Type:            "sd",
+			Ratio:           1,
+			MaxPendingTasks: 1,
+			Steps:           6,
+			Width:           832,
+			Prompts:         []HeartbeatPromptConfig{{Text: "a cat"}},
+		},
+	}
+	if err := validateHeartbeatTasksConfig(appConfig); err == nil {
+		t.Fatal("expected video fields rejected for sd")
+	}
+}
+
+func TestValidateHeartbeatTasksConfigRejectsVideoLoraAndPipelineArgs(t *testing.T) {
+	base := HeartbeatTaskConfig{
+		Type:            "video",
+		Ratio:           1,
+		MaxPendingTasks: 1,
+		Steps:           20,
+		Prompts:         []HeartbeatPromptConfig{{Text: "a boat"}},
+	}
+	badLora := base
+	badLora.Loras = json.RawMessage(`[{"model":"org/lora","target":"vae"}]`)
+	badPipeline := base
+	badPipeline.PipelineArgs = json.RawMessage(`{"prompt":"nope"}`)
+	for _, task := range []HeartbeatTaskConfig{badLora, badPipeline} {
+		appConfig := &AppConfig{}
+		appConfig.Task.HeartbeatTasks.Tasks = []HeartbeatTaskConfig{task}
+		if err := validateHeartbeatTasksConfig(appConfig); err == nil {
+			t.Fatalf("expected video field error for %s", task.Type)
+		}
+	}
+}
+
+func TestLoadHeartbeatTasksFileVideoImagePaths(t *testing.T) {
+	dir := t.TempDir()
+	pngBytes := []byte("\x89PNG\r\n\x1a\nframe")
+	jpegBytes := []byte{0xff, 0xd8, 0xff, 0x00}
+	if err := os.WriteFile(filepath.Join(dir, "first.png"), pngBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "last.jpg"), jpegBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeHeartbeatTasksFixture(t, dir, `{
+  "tasks": [
+    {
+      "task_version": "3.8.0",
+      "type": "video",
+      "ratio": 1.0,
+      "model": "wan-ai/wan2.2-ti2v-5b-diffusers",
+      "min_vram": 24,
+      "fee_cnx": "0.001",
+      "max_pending_tasks": 1,
+      "steps": 20,
+      "prompts": [{"text": "a boat", "image_path": "first.png", "last_image_path": "last.jpg"}]
+    }
+  ]
+}`)
+	appConfig := &AppConfig{}
+	if err := loadHeartbeatTasksFile(appConfig, dir); err != nil {
+		t.Fatalf("unexpected load error: %v", err)
+	}
+	prompt := appConfig.Task.HeartbeatTasks.Tasks[0].Prompts[0]
+	wantFirst := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
+	wantLast := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(jpegBytes)
+	if prompt.ImagePath != wantFirst {
+		t.Fatalf("image_path = %q", prompt.ImagePath)
+	}
+	if prompt.LastImagePath != wantLast {
+		t.Fatalf("last_image_path = %q", prompt.LastImagePath)
+	}
+	if err := validateHeartbeatTasksConfig(appConfig); err != nil {
+		t.Fatalf("unexpected validate error: %v", err)
 	}
 }

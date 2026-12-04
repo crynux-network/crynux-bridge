@@ -147,6 +147,8 @@ type HeartbeatMessageConfig struct {
 type HeartbeatPromptConfig struct {
 	Text           string                   `mapstructure:"text" json:"text,omitempty"`
 	NegativePrompt string                   `mapstructure:"negative_prompt" json:"negative_prompt,omitempty"`
+	ImagePath      string                   `mapstructure:"image_path" json:"image_path,omitempty"`
+	LastImagePath  string                   `mapstructure:"last_image_path" json:"last_image_path,omitempty"`
 	Content        []HeartbeatContentBlock  `mapstructure:"content" json:"content,omitempty"`
 	Messages       []HeartbeatMessageConfig `mapstructure:"messages" json:"messages,omitempty"`
 }
@@ -162,6 +164,13 @@ type HeartbeatTaskConfig struct {
 	MaxNewTokens       uint64                  `mapstructure:"max_new_tokens" json:"max_new_tokens,omitempty"`
 	Steps              uint64                  `mapstructure:"steps" json:"steps,omitempty"`
 	Dtype              string                  `mapstructure:"dtype" json:"dtype,omitempty"`
+	Width              uint64                  `mapstructure:"width" json:"width,omitempty"`
+	Height             uint64                  `mapstructure:"height" json:"height,omitempty"`
+	NumFrames          uint64                  `mapstructure:"num_frames" json:"num_frames,omitempty"`
+	FPS                json.RawMessage         `mapstructure:"fps" json:"fps,omitempty"`
+	GuidanceScale      json.RawMessage         `mapstructure:"guidance_scale" json:"guidance_scale,omitempty"`
+	PipelineArgs       json.RawMessage         `mapstructure:"pipeline_args" json:"pipeline_args,omitempty"`
+	Loras              json.RawMessage         `mapstructure:"loras" json:"loras,omitempty"`
 	QuantizationConfig json.RawMessage         `mapstructure:"quantization_config" json:"quantization_config,omitempty"`
 	Components         json.RawMessage         `mapstructure:"components" json:"components,omitempty"`
 	Tools              json.RawMessage         `mapstructure:"tools" json:"tools,omitempty"`

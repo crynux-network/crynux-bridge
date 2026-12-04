@@ -317,6 +317,54 @@ func TestCountPendingIncludesUnexpandedSubmissionWithoutDoubleCounting(t *testin
 	}
 }
 
+func TestCountPendingMatchesFirstModelIDWhenTaskModelIDsHasMultipleEntries(t *testing.T) {
+	engine, db := newTestEngine(t)
+	repeat := 1
+	submission := testSubmission()
+	submission.QuantizationKey = "quant-a"
+	submission.RepeatNum = &repeat
+	clientTask, err := engine.CreateTask(context.Background(), "heartbeat-task", nil, submission)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.expandClientTask(context.Background(), *clientTask); err != nil {
+		t.Fatal(err)
+	}
+	var inferenceTask models.InferenceTask
+	if err := db.Where("client_task_id = ?", clientTask.ID).First(&inferenceTask).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&inferenceTask).Update("task_model_ids", models.StringArray{"base:test", "component:vae"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	count, err := engine.CountPending(context.Background(), "heartbeat-task", models.TaskTypeLLM, "base:test", "quant-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("multi-id count = %d, want 1", count)
+	}
+	other := models.InferenceTask{
+		ClientID:        inferenceTask.ClientID,
+		ClientTaskID:    clientTask.ID,
+		TaskType:        models.TaskTypeLLM,
+		TaskModelIDs:    models.StringArray{"base:other", "component:vae"},
+		QuantizationKey: "quant-a",
+		Status:          models.InferenceTaskStarted,
+		TaskID:          "other",
+	}
+	if err := db.Session(&gorm.Session{SkipHooks: true}).Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	count, err = engine.CountPending(context.Background(), "heartbeat-task", models.TaskTypeLLM, "base:test", "quant-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("count after other model = %d, want 1", count)
+	}
+}
+
 func TestRecalculateClientTaskCountsOnlyCompletedFailedGroups(t *testing.T) {
 	engine, db := newTestEngine(t)
 	client := models.Client{ClientId: "client"}

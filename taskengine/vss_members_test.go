@@ -96,15 +96,16 @@ func TestNewVSSMembersPinTaskArgsRevisionsAndExecutionGPU(t *testing.T) {
 		Format:     "",
 	}}
 	task := &models.InferenceTask{
-		ClientID:     1,
-		ClientTaskID: 2,
-		TaskArgs:     `{"version":"3.7.0","model":"org/model","revision":"","messages":[]}`,
-		TaskType:     models.TaskTypeLLM,
-		TaskVersion:  "3.7.0",
-		TaskFee:      "1",
-		TaskID:       "0x01",
-		MinVram:      24,
-		RequiredGPU:  "submitted",
+		ClientID:        1,
+		ClientTaskID:    2,
+		TaskArgs:        `{"version":"3.7.0","model":"org/model","revision":"","messages":[]}`,
+		TaskType:        models.TaskTypeLLM,
+		TaskVersion:     "3.7.0",
+		TaskFee:         "1",
+		TaskID:          "0x01",
+		MinVram:         24,
+		RequiredGPU:     "submitted",
+		QuantizationKey: "quant-a",
 	}
 	status := relay.BatchStatusItem{
 		SamplingSeed:             "0x02",
@@ -139,6 +140,9 @@ func TestNewVSSMembersPinTaskArgsRevisionsAndExecutionGPU(t *testing.T) {
 		}
 		if member.RequiredGPU != "NVIDIA GPU" || member.RequiredGPUVram != 48 {
 			t.Fatalf("member %d gpu = %q/%d", i, member.RequiredGPU, member.RequiredGPUVram)
+		}
+		if member.QuantizationKey != task.QuantizationKey {
+			t.Fatalf("member %d quantization key = %q, want %q", i, member.QuantizationKey, task.QuantizationKey)
 		}
 		if member.Nonce == "" || member.TaskIDCommitment == "" {
 			t.Fatalf("member %d has no commitment", i)

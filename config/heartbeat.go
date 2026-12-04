@@ -5,6 +5,7 @@ import (
 	"crynux_bridge/utils"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -60,6 +61,9 @@ func validateHeartbeatTasksConfig(appConfig *AppConfig) error {
 			if heartbeatRawJSONPresent(task.Components) {
 				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: components is not supported for llm tasks", i)
 			}
+			if err := rejectHeartbeatVideoOnlyConfig(i, taskType, task); err != nil {
+				return err
+			}
 			if err := validateHeartbeatToolChoice(task.ToolChoice, task.Tools); err != nil {
 				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: %w", i, err)
 			}
@@ -91,6 +95,59 @@ func validateHeartbeatTasksConfig(appConfig *AppConfig) error {
 			}
 			if err := validateHeartbeatComponents(task.Components); err != nil {
 				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: %w", i, err)
+			}
+			if err := rejectHeartbeatVideoOnlyConfig(i, taskType, task); err != nil {
+				return err
+			}
+		case "video":
+			if task.Steps < 1 || task.Steps > 100 {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: steps must be between 1 and 100 for video tasks", i)
+			}
+			if task.NumFrames > 1025 {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: num_frames must be between 1 and 1025 for video tasks", i)
+			}
+			if (task.Width == 0) != (task.Height == 0) {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: width and height must both be set or both be omitted for video tasks", i)
+			}
+			if task.Width > 4096 || task.Height > 4096 {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: width and height must be between 1 and 4096 for video tasks", i)
+			}
+			if err := validateHeartbeatVideoFPS(task.FPS); err != nil {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: %w", i, err)
+			}
+			if err := validateHeartbeatVideoGuidanceScale(task.GuidanceScale); err != nil {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: %w", i, err)
+			}
+			if err := normalizeHeartbeatVideoDtype(&appConfig.Task.HeartbeatTasks.Tasks[i]); err != nil {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: %w", i, err)
+			}
+			if err := validateHeartbeatQuantizationConfig(task.QuantizationConfig); err != nil {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: %w", i, err)
+			}
+			if err := validateHeartbeatVideoComponents(task.Components); err != nil {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: %w", i, err)
+			}
+			if err := validateHeartbeatVideoLoras(task.Loras); err != nil {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: %w", i, err)
+			}
+			if err := validateHeartbeatVideoPipelineArgs(task.PipelineArgs); err != nil {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: %w", i, err)
+			}
+			if task.MaxNewTokens != 0 {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: max_new_tokens is not supported for video tasks", i)
+			}
+			toolsLen, err := heartbeatJSONArrayLen(task.Tools)
+			if err != nil {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: tools %w", i, err)
+			}
+			if toolsLen > 0 {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: tools is not supported for video tasks", i)
+			}
+			if heartbeatRawJSONPresent(task.ToolChoice) {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: tool_choice is not supported for video tasks", i)
+			}
+			if heartbeatRawJSONPresent(task.ResponseFormat) {
+				return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: response_format is not supported for video tasks", i)
 			}
 		default:
 			return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: unsupported heartbeat task type %q", i, task.Type)
@@ -191,6 +248,14 @@ func validateAndNormalizeHeartbeatPrompt(taskType string, prompt *HeartbeatPromp
 		}
 		if hasMessages {
 			return fmt.Errorf("messages is not supported for sd tasks")
+		}
+		return nil
+	case "video":
+		if hasContent {
+			return fmt.Errorf("content is not supported for video tasks")
+		}
+		if hasMessages {
+			return fmt.Errorf("messages is not supported for video tasks")
 		}
 		return nil
 	case "llm":
@@ -461,6 +526,176 @@ func validateHeartbeatQuantizationConfig(quantizationConfig json.RawMessage) err
 		return fmt.Errorf("quantization_config.quant_method must be a non-empty string")
 	}
 	return nil
+}
+
+func rejectHeartbeatVideoOnlyConfig(index int, taskType string, task HeartbeatTaskConfig) error {
+	if task.Width != 0 || task.Height != 0 || task.NumFrames != 0 ||
+		heartbeatRawJSONPresent(task.FPS) || heartbeatRawJSONPresent(task.GuidanceScale) ||
+		heartbeatRawJSONPresent(task.PipelineArgs) || heartbeatRawJSONPresent(task.Loras) {
+		return fmt.Errorf("task.heartbeat_tasks.tasks[%d]: video fields are not supported for %s tasks", index, taskType)
+	}
+	for j, prompt := range task.Prompts {
+		if strings.TrimSpace(prompt.ImagePath) != "" || strings.TrimSpace(prompt.LastImagePath) != "" {
+			return fmt.Errorf(
+				"task.heartbeat_tasks.tasks[%d].prompts[%d]: image_path and last_image_path are not supported for %s tasks",
+				index, j, taskType,
+			)
+		}
+	}
+	return nil
+}
+
+func normalizeHeartbeatVideoDtype(task *HeartbeatTaskConfig) error {
+	dtype := strings.ToLower(strings.TrimSpace(task.Dtype))
+	if dtype == "" {
+		return nil
+	}
+	switch dtype {
+	case "float16", "bfloat16", "float32":
+		task.Dtype = dtype
+		return nil
+	default:
+		return fmt.Errorf("dtype must be float16, bfloat16, or float32")
+	}
+}
+
+func validateHeartbeatVideoFPS(raw json.RawMessage) error {
+	if !heartbeatRawJSONPresent(raw) {
+		return nil
+	}
+	value, err := heartbeatJSONNumber(raw, "fps")
+	if err != nil {
+		return err
+	}
+	if value <= 0 || value > 120 {
+		return fmt.Errorf("fps must be greater than 0 and less than or equal to 120")
+	}
+	return nil
+}
+
+func validateHeartbeatVideoGuidanceScale(raw json.RawMessage) error {
+	if !heartbeatRawJSONPresent(raw) {
+		return nil
+	}
+	value, err := heartbeatJSONNumber(raw, "guidance_scale")
+	if err != nil {
+		return err
+	}
+	if value < 0 {
+		return fmt.Errorf("guidance_scale must be greater than or equal to 0")
+	}
+	return nil
+}
+
+func heartbeatJSONNumber(raw json.RawMessage, name string) (float64, error) {
+	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimSpace(raw)))
+	decoder.UseNumber()
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return 0, fmt.Errorf("%s must be a JSON number", name)
+	}
+	if decoder.More() {
+		return 0, fmt.Errorf("%s must be a JSON number", name)
+	}
+	number, ok := value.(json.Number)
+	if !ok {
+		return 0, fmt.Errorf("%s must be a JSON number", name)
+	}
+	parsed, err := number.Float64()
+	if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+		return 0, fmt.Errorf("%s must be a finite JSON number", name)
+	}
+	return parsed, nil
+}
+
+func validateHeartbeatVideoComponents(components json.RawMessage) error {
+	if !heartbeatRawJSONPresent(components) {
+		return nil
+	}
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal(components, &decoded); err != nil {
+		return fmt.Errorf("components must be an object")
+	}
+	for name, raw := range decoded {
+		var item map[string]any
+		if err := json.Unmarshal(raw, &item); err != nil {
+			return fmt.Errorf("components.%s must be an object", name)
+		}
+		format, _ := item["format"].(string)
+		repo, _ := item["repo"].(string)
+		if strings.TrimSpace(format) == "" || strings.TrimSpace(repo) == "" {
+			return fmt.Errorf("components.%s must set non-empty format and repo", name)
+		}
+	}
+	return nil
+}
+
+func validateHeartbeatVideoLoras(loras json.RawMessage) error {
+	if !heartbeatRawJSONPresent(loras) {
+		return nil
+	}
+	var decoded []map[string]any
+	if err := json.Unmarshal(loras, &decoded); err != nil {
+		return fmt.Errorf("loras must be a JSON array")
+	}
+	for i, item := range decoded {
+		model, _ := item["model"].(string)
+		if strings.TrimSpace(model) == "" {
+			return fmt.Errorf("loras[%d].model must be a non-empty string", i)
+		}
+		target, ok := item["target"]
+		if !ok {
+			continue
+		}
+		targetName, ok := target.(string)
+		if !ok || !heartbeatVideoLoraTargetAllowed(targetName) {
+			return fmt.Errorf("loras[%d].target must be auto, transformer, transformer_2, transformer_ref, or both", i)
+		}
+	}
+	return nil
+}
+
+func heartbeatVideoLoraTargetAllowed(target string) bool {
+	switch target {
+	case "auto", "transformer", "transformer_2", "transformer_ref", "both":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateHeartbeatVideoPipelineArgs(pipelineArgs json.RawMessage) error {
+	if !heartbeatRawJSONPresent(pipelineArgs) {
+		return nil
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(pipelineArgs, &decoded); err != nil {
+		return fmt.Errorf("pipeline_args must be an object")
+	}
+	for key := range decoded {
+		if _, reserved := heartbeatVideoReservedPipelineArgKeys[key]; reserved {
+			return fmt.Errorf("pipeline_args must not contain reserved key %q", key)
+		}
+	}
+	return nil
+}
+
+var heartbeatVideoReservedPipelineArgKeys = map[string]struct{}{
+	"prompt": {}, "prompt_2": {}, "negative_prompt": {}, "negative_prompt_2": {},
+	"image": {}, "last_image": {}, "video": {}, "driving_video": {}, "mask": {},
+	"mask_video": {}, "pose_video": {}, "face_video": {}, "background_video": {},
+	"conditions": {}, "reference_conditions": {}, "references": {}, "reference_images": {},
+	"width": {}, "height": {}, "num_frames": {}, "segment_frame_length": {},
+	"min_seconds": {}, "max_seconds": {}, "fps": {}, "frame_rate": {}, "driving_video_fps": {},
+	"num_inference_steps": {}, "guidance_scale": {}, "true_cfg_scale": {}, "strength": {},
+	"conditioning_scale": {}, "num_videos_per_prompt": {}, "generator": {}, "latents": {},
+	"audio_latents": {}, "prompt_embeds": {}, "negative_prompt_embeds": {}, "prompt_embeds_2": {},
+	"negative_prompt_embeds_2": {}, "pooled_prompt_embeds": {}, "negative_pooled_prompt_embeds": {},
+	"prompt_attention_mask": {}, "negative_prompt_attention_mask": {}, "image_embeds": {},
+	"output_type": {}, "return_dict": {}, "callback_on_step_end": {},
+	"callback_on_step_end_tensor_inputs": {}, "enable_prompt_enhancement": {},
+	"system_prompt": {}, "prompt_max_new_tokens": {}, "prompt_enhancement_kwargs": {},
+	"prompt_enhancement_seed": {}, "attention_kwargs": {},
 }
 
 func validateHeartbeatComponents(components json.RawMessage) error {

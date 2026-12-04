@@ -3,6 +3,7 @@
 - `heartbeat_tasks.md`: Heartbeat background task creation, backpressure limits, weighted task selection, configurable multi-prompt sampling, LLM text/image content mapping, and SD prompt mapping.
 - `heartbeat_llm_calibration.md`: LLM heartbeat workload grid that Relay execution-time fitting requires, including input classes, output classes, and the per-model entry set.
 - `heartbeat_sd_calibration.md`: SD heartbeat workload grid that Relay execution-time fitting requires, including the two `steps` classes per model.
+- `heartbeat_video_calibration.md`: Video heartbeat workload grid that Relay execution-time fitting requires, including at least two `steps` or `num_frames` classes per model configuration.
 - `improve_task_success_rate_with_repeat_tasks.md`: Bridge config-controlled repeat fan-out for logical-task reliability. This is not protocol task validation.
 - `task_lifecycle.md`: HTTP request lifetime, Relay-owned deadlines, per-inference-task reconciliation, terminal synchronization, and validation-group stopping rules.
 - `task_processing_concurrency.md`: Single-loop lifecycle-write ownership, bounded batch request concurrency, persisted scheduling, restart recovery, and capacity verification.

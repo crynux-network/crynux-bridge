@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,8 +50,17 @@ func loadHeartbeatTasksFile(appConfig *AppConfig, configDir string) error {
 
 func resolveHeartbeatImagePaths(appConfig *AppConfig, configDir string) error {
 	for i := range appConfig.Task.HeartbeatTasks.Tasks {
-		for j := range appConfig.Task.HeartbeatTasks.Tasks[i].Prompts {
-			prompt := &appConfig.Task.HeartbeatTasks.Tasks[i].Prompts[j]
+		task := &appConfig.Task.HeartbeatTasks.Tasks[i]
+		for j := range task.Prompts {
+			prompt := &task.Prompts[j]
+			if strings.ToLower(task.Type) == "video" {
+				if err := resolveHeartbeatVideoFramePath(configDir, i, j, "image_path", &prompt.ImagePath); err != nil {
+					return err
+				}
+				if err := resolveHeartbeatVideoFramePath(configDir, i, j, "last_image_path", &prompt.LastImagePath); err != nil {
+					return err
+				}
+			}
 			for k := range prompt.Content {
 				block := &prompt.Content[k]
 				if block.Type != "image" {
@@ -81,4 +91,38 @@ func resolveHeartbeatImagePaths(appConfig *AppConfig, configDir string) error {
 		}
 	}
 	return nil
+}
+
+func resolveHeartbeatVideoFramePath(configDir string, taskIndex, promptIndex int, field string, value *string) error {
+	imagePath := strings.TrimSpace(*value)
+	if imagePath == "" {
+		return nil
+	}
+	resolved := resolveConfigPath(configDir, imagePath)
+	imageBytes, err := os.ReadFile(resolved)
+	if err != nil {
+		return fmt.Errorf(
+			"task.heartbeat_tasks.tasks[%d].prompts[%d]: read %s %s: %w",
+			taskIndex, promptIndex, field, resolved, err,
+		)
+	}
+	dataURL, err := encodeHeartbeatVideoImageDataURL(imageBytes)
+	if err != nil {
+		return fmt.Errorf(
+			"task.heartbeat_tasks.tasks[%d].prompts[%d]: %s: %w",
+			taskIndex, promptIndex, field, err,
+		)
+	}
+	*value = dataURL
+	return nil
+}
+
+func encodeHeartbeatVideoImageDataURL(imageBytes []byte) (string, error) {
+	contentType := http.DetectContentType(imageBytes)
+	switch contentType {
+	case "image/png", "image/jpeg", "image/webp":
+	default:
+		return "", fmt.Errorf("file must be png, jpeg, or webp")
+	}
+	return "data:" + contentType + ";base64," + base64.StdEncoding.EncodeToString(imageBytes), nil
 }

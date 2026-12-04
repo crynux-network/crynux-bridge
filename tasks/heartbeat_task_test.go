@@ -958,8 +958,19 @@ func TestHeartbeatTaskTypeAndModelID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if llmType != models.TaskTypeLLM || llmModelID != "base:Qwen/Qwen2.5-7B" {
+	if llmType != models.TaskTypeLLM || llmModelID != "base:qwen/qwen2.5-7b" {
 		t.Fatalf("unexpected llm identity: type=%v modelID=%q", llmType, llmModelID)
+	}
+
+	videoType, videoModelID, err := heartbeatTaskTypeAndModelID(config.HeartbeatTaskConfig{
+		Type:  "video",
+		Model: "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if videoType != models.TaskTypeVideo || videoModelID != "base:wan-ai/wan2.2-ti2v-5b-diffusers" {
+		t.Fatalf("unexpected video identity: type=%v modelID=%q", videoType, videoModelID)
 	}
 
 	sdType, sdModelID, err := heartbeatTaskTypeAndModelID(config.HeartbeatTaskConfig{
@@ -1107,5 +1118,66 @@ func TestLoadHeartbeatTasksFilePreservesQuantizationNumberLiterals(t *testing.T)
 	}
 	if !strings.Contains(taskArgs, `"llm_int8_threshold":6.0`) {
 		t.Fatalf("expected preserved 6.0 after build, got %s", taskArgs)
+	}
+}
+
+func TestBuildVideoHeartbeatTaskArgs(t *testing.T) {
+	taskArgs, err := buildVideoHeartbeatTaskArgs(config.HeartbeatTaskConfig{
+		Type:               "video",
+		Model:              "Wan-AI/Wan2.2-TI2V-5B-Diffusers",
+		TaskVersion:        "3.8.0",
+		Steps:              20,
+		FPS:                json.RawMessage("16.0"),
+		GuidanceScale:      json.RawMessage("6.0"),
+		QuantizationConfig: json.RawMessage(`{"quant_method":"bitsandbytes","quant_kwargs":{"llm_int8_threshold":6.0}}`),
+	}, config.HeartbeatPromptConfig{
+		Text:           "a boat",
+		NegativePrompt: "blur",
+		ImagePath:      "data:image/png;base64,aaaa",
+		LastImagePath:  "data:image/jpeg;base64,bbbb",
+	}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(taskArgs, `"llm_int8_threshold":6.0`) {
+		t.Fatalf("lost number literal: %s", taskArgs)
+	}
+	if !strings.Contains(taskArgs, `"guidance_scale":6.0`) || !strings.Contains(taskArgs, `"fps":16.0`) {
+		t.Fatalf("lost fps or guidance_scale literal: %s", taskArgs)
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(taskArgs), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed["image"] != "data:image/png;base64,aaaa" || parsed["last_image"] != "data:image/jpeg;base64,bbbb" {
+		t.Fatalf("images = %#v %#v", parsed["image"], parsed["last_image"])
+	}
+	if parsed["dtype"] != "bfloat16" || parsed["negative_prompt"] != "blur" {
+		t.Fatalf("unexpected args %#v", parsed)
+	}
+	taskConfig := parsed["task_config"].(map[string]any)
+	if taskConfig["width"] != float64(832) || taskConfig["height"] != float64(480) || taskConfig["num_frames"] != float64(81) {
+		t.Fatalf("unexpected task_config %#v", taskConfig)
+	}
+}
+
+func TestHeartbeatQuantizationKeyIncludesLoras(t *testing.T) {
+	quantization := json.RawMessage(`{"quant_method":"bitsandbytes"}`)
+	lorasA := json.RawMessage(`[{"model":"org/lora-a"}]`)
+	lorasB := json.RawMessage(`[{"model":"org/lora-b"}]`)
+	without, err := heartbeatQuantizationKey(config.HeartbeatTaskConfig{QuantizationConfig: quantization})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withA, err := heartbeatQuantizationKey(config.HeartbeatTaskConfig{QuantizationConfig: quantization, Loras: lorasA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withB, err := heartbeatQuantizationKey(config.HeartbeatTaskConfig{QuantizationConfig: quantization, Loras: lorasB})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withA == without || withA == withB {
+		t.Fatalf("lora identity did not split pools: %s %s %s", without, withA, withB)
 	}
 }

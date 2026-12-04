@@ -60,24 +60,25 @@ When `tasks_file` is omitted or empty, Bridge MUST use `heartbeat_tasks.json`.
 
 At config load, Bridge MUST read that JSON file and populate `task.heartbeat_tasks.tasks` from the top-level `tasks` array. Bridge MUST reject startup when the file cannot be read or parsed.
 
-Deployment MUST place the tasks JSON file next to `config.yml`. Image files referenced by `image_path` MUST use the same resolution rule.
+Deployment MUST place the tasks JSON file next to `config.yml`. Image files referenced by `image_path` or `last_image_path` MUST use the same resolution rule.
 
 ## Task Selection
 
 Each heartbeat task entry under `task.heartbeat_tasks.tasks` MUST define:
 
-- `task_version`, which Bridge MUST write into TaskArgs.`version` for both SD and LLM heartbeat TaskArgs
-- `type` (`sd` or `llm`)
+- `task_version`, which Bridge MUST write into TaskArgs.`version` for SD, LLM, and video heartbeat TaskArgs
+- `type` (`sd`, `llm`, or `video`)
 - `ratio`
 - `model`
 - `min_vram`
 - `fee_cnx`
 - `max_pending_tasks` when `ratio > 0`
 - `max_new_tokens` when `type` is `llm`
-- `steps` when `type` is `sd`
-- optional `dtype` when `type` is `sd`
-- optional `quantization_config` when `type` is `sd` or `llm`
-- optional `components` when `type` is `sd`
+- `steps` when `type` is `sd` or `video`
+- optional `dtype` when `type` is `sd` or `video`
+- optional `width`, `height`, `num_frames`, `fps`, `guidance_scale`, `pipeline_args`, and `loras` when `type` is `video`
+- optional `quantization_config` when `type` is `sd`, `llm`, or `video`
+- optional `components` when `type` is `sd` or `video`
 - optional `tools` when `type` is `llm`
 - optional `tool_choice` when `type` is `llm`
 - optional `response_format` when `type` is `llm`
@@ -88,6 +89,28 @@ When `ratio > 0`, `max_pending_tasks` MUST be greater than `0`. Config load MUST
 When `type` is `llm`, `max_new_tokens` MUST be greater than `0`. Config load MUST reject LLM entries that violate this rule.
 
 When `type` is `sd`, `steps` MUST be greater than `0`. Config load MUST reject SD entries that violate this rule.
+
+When `type` is `video`, `steps` MUST be from `1` through `100`. Config load MUST reject video entries that violate this rule.
+
+When `type` is `video`, `num_frames` MAY be omitted. When it is set, it MUST be from `1` through `1025`. Config load MUST reject video entries that violate this rule.
+
+When `type` is `video`, `width` and `height` MUST both be set or both be omitted. When they are set, each MUST be from `1` through `4096`. Config load MUST reject video entries that violate this rule.
+
+When `type` is `video`, `fps` MAY be omitted. When it is set, it MUST be a finite JSON number greater than `0` and less than or equal to `120`. Config load MUST reject video entries that violate this rule.
+
+When `type` is `video`, `guidance_scale` MAY be omitted. When it is set, it MUST be a finite JSON number greater than or equal to `0`. Config load MUST reject video entries that violate this rule. Video heartbeat TaskArgs MUST NOT set `guidance_scale` to `0` unless the entry sets that value.
+
+When `type` is `video`, `dtype` MAY be omitted. When it is set, it MUST be `float16`, `bfloat16`, or `float32`, compared case-insensitively. Config load MUST store the lowercase value. When `dtype` is omitted, video heartbeat TaskArgs MUST use `bfloat16`.
+
+When `type` is `video`, `components` MAY be omitted. When it is present and non-empty, it MUST be a JSON object, and every value MUST be an object with non-empty `format` and `repo`. Config load MUST reject video entries that violate this rule.
+
+When `type` is `video`, `loras` MAY be omitted. When it is present and non-empty, it MUST be a JSON array. Each item MUST contain a non-empty string `model`. When `target` is set, it MUST be `auto`, `transformer`, `transformer_2`, `transformer_ref`, or `both`. Config load MUST reject video entries that violate this rule.
+
+When `type` is `video`, `pipeline_args` MAY be omitted. When it is present and non-empty, it MUST be a JSON object and MUST NOT contain a key reserved by `VideoTaskArgs`. Config load MUST reject video entries that violate this rule.
+
+When `type` is `video`, `max_new_tokens`, `tools`, `tool_choice`, and `response_format` MUST NOT be set. Config load MUST reject video entries that set those fields.
+
+When `type` is `sd` or `llm`, `width`, `height`, `num_frames`, `fps`, `guidance_scale`, `pipeline_args`, `loras`, and prompt `image_path` or `last_image_path` MUST NOT be set. Config load MUST reject those entries.
 
 When `type` is `sd`, `max_new_tokens` MUST NOT be set. Config load MUST reject SD entries that set `max_new_tokens`.
 
@@ -107,7 +130,7 @@ When `quantization_config` is present and non-empty, `quantization_config.quant_
 
 When `components` is present and non-empty, it MUST be a JSON object. Config load MUST reject entries that violate this rule.
 
-`quantization_config`, `components`, `tools`, `tool_choice`, and `response_format` MUST be copied into TaskArgs as the exact JSON text from `heartbeat_tasks.json`. Bridge MUST NOT decode those objects into generic maps and re-encode them in a way that changes number literals. When a field inside those objects must be a Python `float` on the worker (for example `quant_kwargs.llm_int8_threshold`), the heartbeat tasks file MUST write that value as a JSON number with a fractional part (for example `6.0`, not `6`). Repository name casing in `model` and `components.*.repo` is not a correctness requirement of the heartbeat config: `TaskEngine.CreateTask` MUST normalize Hugging Face model name fields before persisting the submission.
+`quantization_config`, `components`, `tools`, `tool_choice`, `response_format`, `fps`, `guidance_scale`, `pipeline_args`, and `loras` MUST be copied into TaskArgs as the exact JSON text from `heartbeat_tasks.json`. Bridge MUST NOT decode those objects into generic maps and re-encode them in a way that changes number literals. When a field inside those objects must be a Python `float` on the worker (for example `quant_kwargs.llm_int8_threshold`), the heartbeat tasks file MUST write that value as a JSON number with a fractional part (for example `6.0`, not `6`). Repository name casing in `model` and `components.*.repo` is not a correctness requirement of the heartbeat config: `TaskEngine.CreateTask` MUST normalize Hugging Face model name fields before persisting the submission.
 
 When any prompt under an LLM entry contains assistant `tool_calls`, that entry's `tools` MUST be a non-empty array. Config load MUST reject entries that violate this rule.
 
@@ -139,7 +162,7 @@ Terminal statuses MUST be: `EndAborted`, `EndGroupRefund`, `EndInvalidated`, `En
 
 `max_pending_tasks` MUST limit how many unfinished heartbeat tasks of that entry remain in Bridge and Relay. A committed `ClientTask` MUST count before repeat expansion. Expansion MUST atomically replace that logical submission count with its created `InferenceTask` count so the same heartbeat task is not counted twice.
 
-In-flight counts MUST be keyed by `task_type`, the entry `model`, and the entry's quantization identity. When `components` is absent or empty, the quantization identity MUST be the lowercase hexadecimal SHA-256 of the canonical JSON of the complete `quantization_config`, and when `quantization_config` is also absent or empty Bridge MUST hash the canonical JSON `null`. When `components` is present and non-empty, the quantization identity MUST be the lowercase hexadecimal SHA-256 of the canonical JSON of the object `{"quantization_config": <decoded or null>, "components": <decoded>}`. An unexpanded `ClientTask` MUST persist indexed submission task type, model-id, and quantization-identity fields. The stored submission model id and expanded `task_model_ids` value MUST match the base model id produced by `GetTaskConfigModelIDs` for that entry. Entries that share the same `type`, `model`, and quantization identity MUST share one in-flight count pool. Entries that differ only in quantization identity MUST use separate in-flight count pools.
+In-flight counts MUST be keyed by `task_type`, the normalized entry `model`, and the entry's quantization identity. Model names MUST be normalized with `NormalizeModelName` before they are used in the pool key or the base model id. When `loras` is absent or empty and `components` is absent or empty, the quantization identity MUST be the lowercase hexadecimal SHA-256 of the canonical JSON of the complete `quantization_config`, and when `quantization_config` is also absent or empty Bridge MUST hash the canonical JSON `null`. When `loras` is absent or empty and `components` is present and non-empty, the quantization identity MUST be the lowercase hexadecimal SHA-256 of the canonical JSON of the object `{"quantization_config": <decoded or null>, "components": <decoded>}`. When `loras` is present and non-empty, the quantization identity MUST be the lowercase hexadecimal SHA-256 of the canonical JSON of the object `{"quantization_config": <decoded or null>, "components": <decoded or null>, "loras": <decoded>}`. An unexpanded `ClientTask` MUST persist indexed submission task type, model-id, and quantization-identity fields. The stored submission model id MUST equal the first element of the expanded `task_model_ids` produced by `GetTaskConfigModelIDs` for that entry. Expanded in-flight rows MUST be counted when `client_id`, `task_type`, and `quantization_key` match the pool and the first element of `task_model_ids` equals that base model id. Bridge MUST NOT require the full stored `task_model_ids` string to equal the base model id. When TaskEngine creates the additional VSS members for one primary, those members MUST copy the primary `QuantizationKey` so they remain in the same pool. Entries that share the same `type`, normalized `model`, and quantization identity MUST share one in-flight count pool. Entries that differ only in quantization identity MUST use separate in-flight count pools.
 
 An entry MUST be excluded from sampling when its in-flight count is greater than its `max_pending_tasks`. An entry whose in-flight count equals `max_pending_tasks` MUST remain eligible.
 
@@ -161,7 +184,7 @@ The built-in default LLM prompt MUST contain `{{hb_rand}}`. Bridge MUST apply th
 
 `{{hb_rand}}` MUST be used as a value inside the task request, such as a ticket number, a query string, or a branch condition. LLM prompts MUST NOT append a labeled side field such as `Request id:` that is unrelated to the request body.
 
-When `type` is `sd`, Bridge MUST NOT replace `{{hb_rand}}`.
+When `type` is `sd` or `video`, Bridge MUST NOT replace `{{hb_rand}}`.
 
 Each prompt entry MUST define exactly one of:
 
@@ -183,6 +206,21 @@ For `type: sd`, each prompt MUST use `text`.
 SD generation parameters other than prompt text, `negative_prompt`, and `steps` (scheduler, cfg, seed, safety checker) MUST follow the existing model-specific heartbeat defaults. SD heartbeat task args MUST set `task_config.image_width` and `task_config.image_height` to `512`.
 
 SD heartbeat entries used for Relay execution-time fitting MUST follow [heartbeat_sd_calibration.md](./heartbeat_sd_calibration.md).
+
+### Video Prompts
+
+For `type: video`, each prompt MUST use `text`.
+
+- `text` MUST become the video task `prompt`
+- optional `negative_prompt` MUST become the video task `negative_prompt` when it is non-empty, and MUST be omitted when it is empty
+- optional `image_path` MUST become the video task `image`
+- optional `last_image_path` MUST become the video task `last_image`
+- `content` MUST be rejected at config load
+- `messages` MUST be rejected at config load
+
+`image_path` and `last_image_path` MUST be resolved relative to the directory that contains the loaded `config.yml`. An absolute path MUST also be accepted. Config load MUST read each file, accept only PNG, JPEG, or WebP bytes, encode the bytes as `data:image/<png|jpeg|webp>;base64,<payload>`, and store that data URL back in the same field. Video heartbeat config MUST NOT accept an inline image or a raw base64 string.
+
+Video heartbeat entries used for Relay execution-time fitting MUST follow [heartbeat_video_calibration.md](./heartbeat_video_calibration.md).
 
 ### LLM Prompts
 
@@ -262,6 +300,26 @@ Selected SD prompt fields MUST map to Relay SD inference task args:
 - `components` from the task entry `components` when non-empty, preserving the JSON number literals from the tasks file; otherwise Bridge MUST omit `components`
 
 SD heartbeat entries used for Relay execution-time fitting MUST follow [heartbeat_sd_calibration.md](./heartbeat_sd_calibration.md).
+
+### Video
+
+Selected video prompt fields MUST map to Relay video task args:
+
+- `version` from the task entry `task_version`
+- `base_model.name` from task `model`
+- `dtype` from the task entry `dtype` when set, otherwise `bfloat16`
+- `prompt` from selected prompt `text` or the built-in default
+- `negative_prompt` from selected prompt `negative_prompt` when non-empty; otherwise Bridge MUST omit `negative_prompt`
+- `image` from the loaded prompt `image_path` when non-empty; otherwise Bridge MUST omit `image`
+- `last_image` from the loaded prompt `last_image_path` when non-empty; otherwise Bridge MUST omit `last_image`
+- `task_config.width` and `task_config.height` from the task entry when set, otherwise `832` and `480`
+- `task_config.num_frames` from the task entry when set, otherwise `81`
+- `task_config.steps` from the task entry `steps`
+- `task_config.seed` as a random integer from `0` through `2147483646`
+- `task_config.fps` and `task_config.guidance_scale` from the task entry when set, preserving the JSON number literals from the tasks file; otherwise Bridge MUST omit them
+- `pipeline_args`, `loras`, `components`, and `quantization_config` from the task entry when non-empty, preserving the JSON number literals from the tasks file; otherwise Bridge MUST omit them
+
+Video heartbeat entries used for Relay execution-time fitting MUST follow [heartbeat_video_calibration.md](./heartbeat_video_calibration.md).
 
 ### LLM
 

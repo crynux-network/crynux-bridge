@@ -253,31 +253,36 @@ func (e *Engine) CountPending(
 	modelID string,
 	quantizationKey string,
 ) (uint64, error) {
-	var inferenceCount int64
+	var client models.Client
+	if err := e.db.WithContext(ctx).Where("client_id = ?", clientID).First(&client).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	var pendingTasks []models.InferenceTask
 	err := e.db.WithContext(ctx).
 		Model(&models.InferenceTask{}).
-		Joins("JOIN clients ON clients.id = inference_tasks.client_id").
-		Where("clients.client_id = ?", clientID).
-		Where("inference_tasks.task_type = ?", taskType).
-		Where("inference_tasks.task_model_ids = ?", modelID).
-		Where("inference_tasks.quantization_key = ?", quantizationKey).
-		Where("inference_tasks.status NOT IN ?", []models.TaskStatus{
+		Select("task_model_ids").
+		Where("client_id = ?", client.ID).
+		Where("task_type = ?", taskType).
+		Where("quantization_key = ?", quantizationKey).
+		Where("status NOT IN ?", []models.TaskStatus{
 			models.InferenceTaskEndAborted,
 			models.InferenceTaskEndGroupRefund,
 			models.InferenceTaskEndInvalidated,
 			models.InferenceTaskEndSuccess,
 			models.InferenceTaskResultDownloaded,
 		}).
-		Count(&inferenceCount).Error
+		Find(&pendingTasks).Error
 	if err != nil {
 		return 0, err
 	}
-	var client models.Client
-	if err := e.db.WithContext(ctx).Where("client_id = ?", clientID).First(&client).Error; err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return uint64(inferenceCount), nil
+	var inferenceCount int64
+	for _, pendingTask := range pendingTasks {
+		if len(pendingTask.TaskModelIDs) > 0 && pendingTask.TaskModelIDs[0] == modelID {
+			inferenceCount++
 		}
-		return 0, err
 	}
 	var unexpandedCount int64
 	if err := e.db.WithContext(ctx).

@@ -56,6 +56,34 @@ func generateHeartbeatTask(heartbeatTaskConfig config.HeartbeatTaskConfig) (task
 func heartbeatQuantizationKey(heartbeatTaskConfig config.HeartbeatTaskConfig) (string, error) {
 	hasQuant := config.HeartbeatRawJSONPresent(heartbeatTaskConfig.QuantizationConfig)
 	hasComponents := config.HeartbeatRawJSONPresent(heartbeatTaskConfig.Components)
+	hasLoras := config.HeartbeatRawJSONPresent(heartbeatTaskConfig.Loras)
+	if hasLoras {
+		identity := map[string]any{
+			"quantization_config": nil,
+			"components":          nil,
+			"loras":               nil,
+		}
+		if hasQuant {
+			var quant any
+			if err := json.Unmarshal(heartbeatTaskConfig.QuantizationConfig, &quant); err != nil {
+				return "", err
+			}
+			identity["quantization_config"] = quant
+		}
+		if hasComponents {
+			var components any
+			if err := json.Unmarshal(heartbeatTaskConfig.Components, &components); err != nil {
+				return "", err
+			}
+			identity["components"] = components
+		}
+		var loras any
+		if err := json.Unmarshal(heartbeatTaskConfig.Loras, &loras); err != nil {
+			return "", err
+		}
+		identity["loras"] = loras
+		return models.QuantizationConfigHashHex(identity)
+	}
 	if !hasQuant && !hasComponents {
 		return models.QuantizationConfigHashHex(nil)
 	}
@@ -84,7 +112,7 @@ func heartbeatQuantizationKey(heartbeatTaskConfig config.HeartbeatTaskConfig) (s
 }
 
 func heartbeatSlotKey(taskType string, model string, quantizationKey string) string {
-	return strings.ToLower(taskType) + "|" + model + "|" + quantizationKey
+	return strings.ToLower(taskType) + "|" + models.NormalizeModelName(model) + "|" + quantizationKey
 }
 
 func heartbeatTaskTypeAndModelID(heartbeatTaskConfig config.HeartbeatTaskConfig) (models.ChainTaskType, string, error) {
@@ -103,7 +131,9 @@ func heartbeatTaskTypeAndModelID(heartbeatTaskConfig config.HeartbeatTaskConfig)
 		}
 		return models.TaskTypeSD, modelIDs[0], nil
 	case "llm":
-		return models.TaskTypeLLM, "base:" + heartbeatTaskConfig.Model, nil
+		return models.TaskTypeLLM, "base:" + models.NormalizeModelName(heartbeatTaskConfig.Model), nil
+	case "video":
+		return models.TaskTypeVideo, "base:" + models.NormalizeModelName(heartbeatTaskConfig.Model), nil
 	default:
 		return 0, "", fmt.Errorf("unsupported heartbeat task type %q", heartbeatTaskConfig.Type)
 	}
@@ -163,6 +193,9 @@ func buildHeartbeatTaskArgs(heartbeatTaskConfig config.HeartbeatTaskConfig) (str
 		}
 		taskArgs, err := buildLLMHeartbeatTaskArgs(heartbeatTaskConfig, prompt, useDefault)
 		return taskArgs, models.TaskTypeLLM, err
+	case "video":
+		taskArgs, err := buildVideoHeartbeatTaskArgs(heartbeatTaskConfig, prompt, useDefault)
+		return taskArgs, models.TaskTypeVideo, err
 	default:
 		return "", 0, fmt.Errorf("unsupported heartbeat task type %q", heartbeatTaskConfig.Type)
 	}
@@ -333,6 +366,92 @@ const (
 	defaultSDPrompt         = "best quality, ultra high res, photorealistic++++, 1girl, off-shoulder sweater, smiling, faded ash gray messy bun hair+, border light, depth of field, looking at viewer, closeup"
 	defaultSDNegativePrompt = "paintings, sketches, worst quality+++++, low quality+++++, normal quality+++++, lowres, normal quality, monochrome++, grayscale++, skin spots, acnes, skin blemishes, age spot, glans"
 )
+
+const (
+	defaultVideoWidth     = 832
+	defaultVideoHeight    = 480
+	defaultVideoNumFrames = 81
+	defaultVideoPrompt    = "a red paper boat floating on a calm lake at sunrise, gentle camera push-in"
+)
+
+func buildVideoHeartbeatTaskArgs(heartbeatTaskConfig config.HeartbeatTaskConfig, prompt config.HeartbeatPromptConfig, useDefault bool) (string, error) {
+	promptText := defaultVideoPrompt
+	negativePrompt := ""
+	image := ""
+	lastImage := ""
+	if !useDefault {
+		promptText = prompt.Text
+		negativePrompt = prompt.NegativePrompt
+		image = prompt.ImagePath
+		lastImage = prompt.LastImagePath
+	}
+
+	width := heartbeatTaskConfig.Width
+	if width == 0 {
+		width = defaultVideoWidth
+	}
+	height := heartbeatTaskConfig.Height
+	if height == 0 {
+		height = defaultVideoHeight
+	}
+	numFrames := heartbeatTaskConfig.NumFrames
+	if numFrames == 0 {
+		numFrames = defaultVideoNumFrames
+	}
+	dtype := strings.ToLower(strings.TrimSpace(heartbeatTaskConfig.Dtype))
+	if dtype == "" {
+		dtype = "bfloat16"
+	}
+
+	taskConfig := map[string]any{
+		"width":      width,
+		"height":     height,
+		"num_frames": numFrames,
+		"steps":      heartbeatTaskConfig.Steps,
+		"seed":       mathrand.Intn(2147483647),
+	}
+	if config.HeartbeatRawJSONPresent(heartbeatTaskConfig.FPS) {
+		taskConfig["fps"] = json.RawMessage(heartbeatTaskConfig.FPS)
+	}
+	if config.HeartbeatRawJSONPresent(heartbeatTaskConfig.GuidanceScale) {
+		taskConfig["guidance_scale"] = json.RawMessage(heartbeatTaskConfig.GuidanceScale)
+	}
+
+	taskArgs := map[string]any{
+		"version":     heartbeatTaskConfig.TaskVersion,
+		"base_model":  map[string]any{"name": heartbeatTaskConfig.Model},
+		"dtype":       dtype,
+		"prompt":      promptText,
+		"task_config": taskConfig,
+	}
+	if strings.TrimSpace(negativePrompt) != "" {
+		taskArgs["negative_prompt"] = negativePrompt
+	}
+	if strings.TrimSpace(image) != "" {
+		taskArgs["image"] = image
+	}
+	if strings.TrimSpace(lastImage) != "" {
+		taskArgs["last_image"] = lastImage
+	}
+	if config.HeartbeatRawJSONPresent(heartbeatTaskConfig.PipelineArgs) {
+		taskArgs["pipeline_args"] = json.RawMessage(heartbeatTaskConfig.PipelineArgs)
+	}
+	if config.HeartbeatRawJSONPresent(heartbeatTaskConfig.Loras) {
+		taskArgs["loras"] = json.RawMessage(heartbeatTaskConfig.Loras)
+	}
+	if config.HeartbeatRawJSONPresent(heartbeatTaskConfig.Components) {
+		taskArgs["components"] = json.RawMessage(heartbeatTaskConfig.Components)
+	}
+	if config.HeartbeatRawJSONPresent(heartbeatTaskConfig.QuantizationConfig) {
+		taskArgs["quantization_config"] = json.RawMessage(heartbeatTaskConfig.QuantizationConfig)
+	}
+
+	taskArgsBytes, err := json.Marshal(taskArgs)
+	if err != nil {
+		return "", err
+	}
+	return string(taskArgsBytes), nil
+}
 
 func buildSDHeartbeatTaskArgs(heartbeatTaskConfig config.HeartbeatTaskConfig, prompt config.HeartbeatPromptConfig, useDefault bool) (string, error) {
 	promptText, negativePrompt := defaultSDPrompt, defaultSDNegativePrompt
