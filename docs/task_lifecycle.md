@@ -28,7 +28,7 @@ Bridge MUST process ordinary SD, LLM, and video tasks through the database-drive
 
 Bounded request workers MUST execute Relay batch creation, batch status, batch validation, batch cancellation, and whole-task result download. A transient database, network, or Relay error MUST be persisted as an operation result, and the main loop MUST schedule the retry through `next_action_at`.
 
-No Relay-side deadline exists before Relay accepts the create request. A permanent per-item create rejection MUST set only that task to local `EndAborted`. A temporary failure or unknown request outcome MUST enter persisted reconciliation and retry without blocking a request worker.
+No Relay-side deadline exists before Relay accepts the create request. A permanent per-item create rejection MUST set only that task to local `EndAborted` with `TaskErrorRelayCreateRejected` and preserve the Relay error in `error_message` when provided. A temporary failure or unknown request outcome MUST enter persisted reconciliation and retry without blocking a request worker.
 
 Bridge MUST NOT change an unfinished task to a local cancellation state because an HTTP request ended. Bridge MUST NOT call Relay's creator-cancel endpoint because an HTTP request ended.
 

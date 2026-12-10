@@ -96,9 +96,14 @@ func (e *Engine) applyOperationResult(ctx context.Context, task models.Inference
 					return err
 				}
 			} else {
+				message := result.Error
+				if message == "" {
+					message = fmt.Sprintf("Relay create rejected: %s", result.Outcome)
+				}
 				if err := tx.Model(&current).Updates(map[string]any{
 					"status":         models.InferenceTaskEndAborted,
-					"abort_reason":   models.TaskAbortCreatorCancelled,
+					"task_error":     models.TaskErrorRelayCreateRejected,
+					"error_message":  message,
 					"next_action_at": time.Now(),
 				}).Error; err != nil {
 					return err
@@ -134,8 +139,17 @@ func (e *Engine) applyOperationResult(ctx context.Context, task models.Inference
 				"next_action_at":                time.Now(),
 			}
 			if current.Status == models.InferenceTaskEndAborted {
-				cancelUpdates["status"] = models.InferenceTaskEndAborted
-				cancelUpdates["abort_reason"] = models.TaskAbortCreatorCancelled
+				markCreatorCancelled := true
+				if current.TaskError == models.TaskErrorRelayCreateRejected {
+					var result mutationOperationResult
+					if err := json.Unmarshal([]byte(current.OperationResult), &result); err != nil {
+						return err
+					}
+					markCreatorCancelled = result.Outcome == relay.BatchOutcomeCancelled || result.Outcome == relay.BatchOutcomeAlreadyCancelled
+				}
+				if markCreatorCancelled {
+					cancelUpdates["abort_reason"] = models.TaskAbortCreatorCancelled
+				}
 			}
 			if err := tx.Model(&current).Updates(cancelUpdates).Error; err != nil {
 				return err

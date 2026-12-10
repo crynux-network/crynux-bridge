@@ -93,6 +93,7 @@ type TaskError uint8
 const (
 	TaskErrorNone TaskError = iota
 	TaskErrorParametersValidationFailed
+	TaskErrorRelayCreateRejected // Bridge-local create failure.
 )
 
 type TaskOperationType string
