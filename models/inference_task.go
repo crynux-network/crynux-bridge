@@ -86,6 +86,8 @@ const (
 	TaskAbortCreatorValidationTimeout
 	TaskAbortResultUploadTimeout
 	TaskAbortNodeSlashed
+	TaskAbortQueueTimeout     TaskAbortReason = 12
+	TaskAbortExecutionTimeout TaskAbortReason = 13
 )
 
 type TaskError uint8

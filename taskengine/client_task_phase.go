@@ -65,6 +65,10 @@ func phaseFromInferenceStatus(status models.TaskStatus) string {
 
 func abortReasonMessage(reason models.TaskAbortReason) string {
 	switch reason {
+	case models.TaskAbortQueueTimeout:
+		return "queue_timeout"
+	case models.TaskAbortExecutionTimeout:
+		return "execution_timeout"
 	case models.TaskAbortTimeout:
 		return "timeout"
 	case models.TaskAbortModelDownloadFailed:

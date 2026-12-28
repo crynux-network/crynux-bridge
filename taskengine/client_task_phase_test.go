@@ -82,18 +82,21 @@ func TestComputeClientTaskPhaseVSSMapsToValidating(t *testing.T) {
 }
 
 func TestComputeClientTaskPhaseFailedUsesAbortReason(t *testing.T) {
-	info := computeClientTaskPhase(
-		models.ClientTask{Status: models.ClientTaskStatusFailed},
-		[]models.InferenceTask{{
-			Status:      models.InferenceTaskEndAborted,
-			AbortReason: models.TaskAbortTimeout,
-		}},
-	)
-	if info.Phase != ClientTaskPhaseFailed {
-		t.Fatalf("phase = %s, want failed", info.Phase)
-	}
-	if info.ErrorMessage != "timeout" {
-		t.Fatalf("error_message = %s, want timeout", info.ErrorMessage)
+	for reason, want := range map[models.TaskAbortReason]string{
+		1:  "timeout",
+		12: "queue_timeout",
+		13: "execution_timeout",
+	} {
+		info := computeClientTaskPhase(
+			models.ClientTask{Status: models.ClientTaskStatusFailed},
+			[]models.InferenceTask{{
+				Status:      models.InferenceTaskEndAborted,
+				AbortReason: reason,
+			}},
+		)
+		if info.Phase != ClientTaskPhaseFailed || info.ErrorMessage != want {
+			t.Errorf("reason %d: got phase %q, message %q, want failed, %q", reason, info.Phase, info.ErrorMessage, want)
+		}
 	}
 }
 

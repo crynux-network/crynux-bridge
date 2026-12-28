@@ -124,6 +124,8 @@ For client `heartbeat-task`, when `task.heartbeat_tasks.max_queued_duration` is 
 
 Bridge abort-reason values MUST match Relay values from `TaskAbortReasonNone` through `TaskAbortNodeSlashed`. In particular, `TaskAbortCreatorValidationTimeout` MUST be `8` and `TaskAbortResultUploadTimeout` MUST be `9`.
 
+For ordinary tasks, Bridge MUST map `TaskAbortQueueTimeout` (12) to `queue_timeout` and `TaskAbortExecutionTimeout` (13) to `execution_timeout`. `TaskAbortTimeout` (1) retains the value `timeout`.
+
 Persisted inference-task status value `12` is reserved and MUST NOT be assigned to new tasks. Migration of a legacy status-12 row MUST follow these rules:
 
 - A row with a Relay task commitment MUST return to `Pending` so TaskEngine queries Relay batch status and reconciles the authoritative state.
