@@ -86,6 +86,7 @@ const (
 	TaskAbortCreatorValidationTimeout
 	TaskAbortResultUploadTimeout
 	TaskAbortNodeSlashed
+	TaskAbortModelNotAllowed
 	TaskAbortQueueTimeout     TaskAbortReason = 12
 	TaskAbortExecutionTimeout TaskAbortReason = 13
 )

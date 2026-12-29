@@ -82,20 +82,26 @@ func TestComputeClientTaskPhaseVSSMapsToValidating(t *testing.T) {
 }
 
 func TestComputeClientTaskPhaseFailedUsesAbortReason(t *testing.T) {
-	for reason, want := range map[models.TaskAbortReason]string{
-		1:  "timeout",
-		12: "queue_timeout",
-		13: "execution_timeout",
-	} {
+	for _, reason := range []models.TaskAbortReason{1, 3, 6, 11, 12, 13} {
 		info := computeClientTaskPhase(
 			models.ClientTask{Status: models.ClientTaskStatusFailed},
 			[]models.InferenceTask{{
 				Status:      models.InferenceTaskEndAborted,
 				AbortReason: reason,
+				TaskError:   models.TaskErrorParametersValidationFailed,
 			}},
 		)
-		if info.Phase != ClientTaskPhaseFailed || info.ErrorMessage != want {
-			t.Errorf("reason %d: got phase %q, message %q, want failed, %q", reason, info.Phase, info.ErrorMessage, want)
+		if info.Phase != ClientTaskPhaseFailed || info.AbortReason != reason || info.ErrorMessage != "" {
+			t.Errorf("reason %d: unexpected failure %+v", reason, info)
+		}
+	}
+}
+
+func TestNoSyntheticFailureForMissingRelayReason(t *testing.T) {
+	for _, status := range []models.TaskStatus{models.InferenceTaskEndInvalidated, models.InferenceTaskEndGroupRefund, models.InferenceTaskEndAborted} {
+		info := computeClientTaskPhase(models.ClientTask{}, []models.InferenceTask{{Status: status}})
+		if info.Phase != ClientTaskPhaseFailed || info.AbortReason != 0 || info.ErrorMessage != "" {
+			t.Fatalf("status %d: %+v", status, info)
 		}
 	}
 }
@@ -113,24 +119,24 @@ func TestComputeClientTaskPhaseFailedForwardsProtocolErrorMessage(t *testing.T) 
 	if info.Phase != ClientTaskPhaseFailed {
 		t.Fatalf("phase = %s, want failed", info.Phase)
 	}
-	if info.ErrorMessage != protocolMessage {
+	if info.AbortReason != models.TaskAbortErrorReported || info.ErrorMessage != protocolMessage {
 		t.Fatalf("error_message = %s, want %s", info.ErrorMessage, protocolMessage)
 	}
 }
 
-func TestComputeClientTaskPhaseFailedFallsBackWhenProtocolMessageEmpty(t *testing.T) {
-	info := computeClientTaskPhase(
-		models.ClientTask{Status: models.ClientTaskStatusFailed},
-		[]models.InferenceTask{{
-			Status:      models.InferenceTaskEndAborted,
-			AbortReason: models.TaskAbortErrorReported,
-		}},
-	)
-	if info.Phase != ClientTaskPhaseFailed {
-		t.Fatalf("phase = %s, want failed", info.Phase)
+func TestClientTaskForwardsReasonIndependentlyOfReport(t *testing.T) {
+	client := models.ClientTask{Status: models.ClientTaskStatusFailed}
+	ApplyClientTaskPhase(&client, []models.InferenceTask{{
+		Status: models.InferenceTaskEndAborted, AbortReason: models.TaskAbortIncorrectResult,
+		TaskError: models.TaskErrorParametersValidationFailed, ErrorMessage: "unsupported argument",
+	}})
+	if client.AbortReason != 3 || client.ErrorMessage != "unsupported argument" {
+		t.Fatal("lost reason or node report")
 	}
-	if info.ErrorMessage != "error_reported" {
-		t.Fatalf("error_message = %s, want error_reported", info.ErrorMessage)
+	client.Status = models.ClientTaskStatusSuccess
+	ApplyClientTaskPhase(&client, nil)
+	if client.AbortReason != 0 || client.ErrorMessage != "" {
+		t.Fatal("stale failure")
 	}
 }
 

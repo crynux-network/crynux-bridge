@@ -18,6 +18,7 @@ const (
 type clientTaskPhaseInfo struct {
 	Phase                 string
 	EstimatedCompletionAt *time.Time
+	AbortReason           models.TaskAbortReason
 	ErrorMessage          string
 }
 
@@ -61,56 +62,6 @@ func phaseFromInferenceStatus(status models.TaskStatus) string {
 	default:
 		return ClientTaskPhaseQueued
 	}
-}
-
-func abortReasonMessage(reason models.TaskAbortReason) string {
-	switch reason {
-	case models.TaskAbortQueueTimeout:
-		return "queue_timeout"
-	case models.TaskAbortExecutionTimeout:
-		return "execution_timeout"
-	case models.TaskAbortTimeout:
-		return "timeout"
-	case models.TaskAbortModelDownloadFailed:
-		return "model_download_failed"
-	case models.TaskAbortIncorrectResult:
-		return "incorrect_result"
-	case models.TaskAbortTaskFeeTooLow:
-		return "task_fee_too_low"
-	case models.TaskAbortGroupTimeout:
-		return "group_timeout"
-	case models.TaskAbortErrorReported:
-		return "error_reported"
-	case models.TaskAbortCreatorCancelled:
-		return "creator_cancelled"
-	case models.TaskAbortCreatorValidationTimeout:
-		return "creator_validation_timeout"
-	case models.TaskAbortResultUploadTimeout:
-		return "result_upload_timeout"
-	case models.TaskAbortNodeSlashed:
-		return "node_slashed"
-	default:
-		return "failed"
-	}
-}
-
-func taskErrorMessage(task models.InferenceTask) string {
-	if task.ErrorMessage != "" {
-		return task.ErrorMessage
-	}
-	if task.Status == models.InferenceTaskEndInvalidated {
-		return "incorrect_result"
-	}
-	if task.Status == models.InferenceTaskEndGroupRefund {
-		return "group_refund"
-	}
-	if task.AbortReason != models.TaskAbortReasonNone {
-		return abortReasonMessage(task.AbortReason)
-	}
-	if task.TaskError == models.TaskErrorParametersValidationFailed {
-		return "parameters_validation_failed"
-	}
-	return "failed"
 }
 
 func earlierTask(a, b *models.InferenceTask) *models.InferenceTask {
@@ -157,11 +108,13 @@ func computeClientTaskPhase(clientTask models.ClientTask, tasks []models.Inferen
 
 	if len(unfinished) == 0 {
 		if clientTask.Status == models.ClientTaskStatusFailed || failed != nil || len(tasks) > 0 {
-			info := clientTaskPhaseInfo{Phase: ClientTaskPhaseFailed, ErrorMessage: "failed"}
-			if clientTask.CreatorCancelled {
-				info.ErrorMessage = ClientTaskAbortErrorMessage
-			} else if failed != nil {
-				info.ErrorMessage = taskErrorMessage(*failed)
+			info := clientTaskPhaseInfo{Phase: ClientTaskPhaseFailed}
+			if failed != nil {
+				info.AbortReason = failed.AbortReason
+				info.ErrorMessage = failed.ErrorMessage
+			} else if clientTask.CreatorCancelled {
+				// Cancellation before expansion has no Relay member.
+				info.AbortReason = models.TaskAbortCreatorCancelled
 			}
 			return info
 		}
@@ -196,5 +149,6 @@ func ApplyClientTaskPhase(clientTask *models.ClientTask, tasks []models.Inferenc
 	info := computeClientTaskPhase(*clientTask, tasks)
 	clientTask.Phase = info.Phase
 	clientTask.EstimatedCompletionAt = info.EstimatedCompletionAt
+	clientTask.AbortReason = info.AbortReason
 	clientTask.ErrorMessage = info.ErrorMessage
 }

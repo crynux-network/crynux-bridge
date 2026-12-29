@@ -8,19 +8,19 @@ import (
 )
 
 type Submission struct {
-	TaskArgs         string               `json:"task_args"`
-	TaskType         models.ChainTaskType `json:"task_type"`
-	TaskModelIDs     []string             `json:"task_model_ids"`
-	TaskVersion      string               `json:"task_version"`
-	TaskFee          string               `json:"task_fee"`
-	MinVram          uint64               `json:"min_vram"`
-	RequiredGPU      string               `json:"required_gpu"`
-	RequiredGPUVram  uint64               `json:"required_gpu_vram"`
-	TaskSize         uint64               `json:"task_size"`
-	Timeout          uint64               `json:"timeout"`
-	QueueTimeout     uint64               `json:"queue_timeout,omitempty"`
-	QuantizationKey  string               `json:"quantization_key,omitempty"`
-	RepeatNum        *int                 `json:"repeat_num,omitempty"`
+	TaskArgs        string               `json:"task_args"`
+	TaskType        models.ChainTaskType `json:"task_type"`
+	TaskModelIDs    []string             `json:"task_model_ids"`
+	TaskVersion     string               `json:"task_version"`
+	TaskFee         string               `json:"task_fee"`
+	MinVram         uint64               `json:"min_vram"`
+	RequiredGPU     string               `json:"required_gpu"`
+	RequiredGPUVram uint64               `json:"required_gpu_vram"`
+	TaskSize        uint64               `json:"task_size"`
+	Timeout         uint64               `json:"timeout"`
+	QueueTimeout    uint64               `json:"queue_timeout,omitempty"`
+	QuantizationKey string               `json:"quantization_key,omitempty"`
+	RepeatNum       *int                 `json:"repeat_num,omitempty"`
 }
 
 type Config struct {
@@ -107,14 +107,12 @@ func (c Config) validate() error {
 }
 
 var (
-	ErrTaskNotFound         = errors.New("client task not found")
-	ErrTaskRunning          = errors.New("client task is still running")
-	ErrTaskFailed           = errors.New("client task failed")
-	ErrAbortNotCancellable  = errors.New("not_cancellable")
-	ErrAbortTemporary       = errors.New("temporary_error")
+	ErrTaskNotFound        = errors.New("client task not found")
+	ErrTaskRunning         = errors.New("client task is still running")
+	ErrTaskFailed          = errors.New("client task failed")
+	ErrAbortNotCancellable = errors.New("not_cancellable")
+	ErrAbortTemporary      = errors.New("temporary_error")
 )
-
-const ClientTaskAbortErrorMessage = "cancelled by client"
 
 type Result struct {
 	TaskID           uint

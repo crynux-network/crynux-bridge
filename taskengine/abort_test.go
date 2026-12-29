@@ -24,7 +24,7 @@ func TestAbortUnexpandedClientTask(t *testing.T) {
 	if aborted.Status != models.ClientTaskStatusFailed || !aborted.CreatorCancelled {
 		t.Fatalf("unexpected aborted task: %#v", aborted)
 	}
-	if aborted.Phase != ClientTaskPhaseFailed || aborted.ErrorMessage != ClientTaskAbortErrorMessage {
+	if aborted.Phase != ClientTaskPhaseFailed || aborted.AbortReason != models.TaskAbortCreatorCancelled || aborted.ErrorMessage != "" {
 		t.Fatalf("unexpected phase: %#v", aborted)
 	}
 	again, err := engine.AbortClientTask(context.Background(), "client", clientTask.ID)

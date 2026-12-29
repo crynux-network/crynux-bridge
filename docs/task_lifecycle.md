@@ -94,7 +94,7 @@ TaskEngine status and result reads for ordinary SD, LLM, and video client tasks 
 
 Within each selection step, Bridge MUST order members by `UpdatedAt ASC, ID ASC`. The selection MUST NOT write task or client-task state.
 
-Raw status responses MUST also compute a logical `phase` from those members. When any member has reached `ResultDownloaded`, `phase` MUST be `success`. Otherwise TaskEngine MUST choose the furthest unfinished member using phase order `finalizing` > `uploading` > `validating` > `running` > `queued`, where `Started` and `ParamsUploaded` map to `running`, `ScoreReady` and `ErrorReported` map to `validating`, `Validated` maps to `uploading`, and `EndSuccess` maps to `finalizing`. Single-task validation and the entire VSS path MUST map to `validating` with no VSS sub-phase field. When no members exist yet, `phase` MUST be `queued`. When every member is finished and none reached `ResultDownloaded`, `phase` MUST be `failed` and `error_message` MUST carry the Relay protocol `error_message` from the earliest failed member when that field is non-empty. When the protocol message is empty, `error_message` MUST carry the stable abort or failure reason from that member.
+Raw status responses MUST also compute a logical `phase` from those members. When any member has reached `ResultDownloaded`, `phase` MUST be `success`. Otherwise TaskEngine MUST choose the furthest unfinished member using phase order `finalizing` > `uploading` > `validating` > `running` > `queued`, where `Started` and `ParamsUploaded` map to `running`, `ScoreReady` and `ErrorReported` map to `validating`, `Validated` maps to `uploading`, and `EndSuccess` maps to `finalizing`. Single-task validation and the entire VSS path MUST map to `validating` with no VSS sub-phase field. When no members exist yet, `phase` MUST be `queued`. When every member is finished and none reached `ResultDownloaded`, `phase` MUST be `failed` and Bridge MUST select the earliest failed member by update time, breaking ties by ID. The failure fields follow the rules in [Abort Reasons and Legacy Status](#abort-reasons-and-legacy-status).
 
 Raw status and result endpoints MUST authenticate API key format, expiration, and the required admin-or-chat role without applying creation `UseLimit`, then read through TaskEngine. An exhausted key MUST still read and download tasks owned by its client. An invalid or expired key, a key with the wrong role, and access to another client's task MUST be rejected.
 
@@ -122,9 +122,7 @@ For client `heartbeat-task`, when `task.heartbeat_tasks.max_queued_duration` is 
 
 ## Abort Reasons and Legacy Status
 
-Bridge abort-reason values MUST match Relay values from `TaskAbortReasonNone` through `TaskAbortNodeSlashed`. In particular, `TaskAbortCreatorValidationTimeout` MUST be `8` and `TaskAbortResultUploadTimeout` MUST be `9`.
-
-For ordinary tasks, Bridge MUST map `TaskAbortQueueTimeout` (12) to `queue_timeout` and `TaskAbortExecutionTimeout` (13) to `execution_timeout`. `TaskAbortTimeout` (1) retains the value `timeout`.
+Bridge MUST forward the selected member's numeric `abort_reason` and original `error_message` independently. It MUST omit zero reasons and empty messages, preserve unknown nonzero values, and never derive a client error from `task_error`. Queue timeout is 12, execution timeout is 13, and creator cancellation before expansion uses 7 because there is no member yet.
 
 Persisted inference-task status value `12` is reserved and MUST NOT be assigned to new tasks. Migration of a legacy status-12 row MUST follow these rules:
 
